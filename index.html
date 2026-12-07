@@ -112,11 +112,16 @@
           </fieldset>
         </div>
         <fieldset>
-          <legend>血壓與心跳</legend>
+          <legend>血壓（每次量 2 遍，中間隔 1 分鐘）與心跳</legend>
           <div class="row">
-            <label for="f-sbp">收縮壓（上面）<input id="f-sbp" inputmode="numeric" placeholder="mmHg"></label>
-            <label for="f-dbp">舒張壓（下面）<input id="f-dbp" inputmode="numeric" placeholder="mmHg"></label>
+            <label for="f-sbp">第 1 遍 收縮壓（上面）<input id="f-sbp" inputmode="numeric" placeholder="mmHg"></label>
+            <label for="f-dbp">第 1 遍 舒張壓（下面）<input id="f-dbp" inputmode="numeric" placeholder="mmHg"></label>
             <label for="f-hr">心跳<input id="f-hr" inputmode="numeric" placeholder="次/分"></label>
+          </div>
+          <div class="row">
+            <label for="f-sbp2">第 2 遍 收縮壓（上面）<input id="f-sbp2" inputmode="numeric" placeholder="mmHg"></label>
+            <label for="f-dbp2">第 2 遍 舒張壓（下面）<input id="f-dbp2" inputmode="numeric" placeholder="mmHg"></label>
+            <p class="hint" style="align-self:end">兩遍的平均會自動算好。</p>
           </div>
         </fieldset>
         <fieldset>
@@ -165,7 +170,7 @@
     </div>
     <div class="tablewrap" style="margin-top:10px">
       <table>
-        <thead><tr><th>日期</th><th>時段</th><th>收縮壓</th><th>舒張壓</th><th>心跳</th><th>空腹血糖</th><th>飯後血糖</th><th>體重</th><th>備註</th><th></th></tr></thead>
+        <thead><tr><th>日期</th><th>時段</th><th>第 1 遍</th><th>第 2 遍</th><th>平均血壓</th><th>心跳</th><th>空腹血糖</th><th>飯後血糖</th><th>體重</th><th>備註</th><th></th></tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
@@ -178,6 +183,8 @@
   const FIELDS = [
     ["sbp", "f-sbp", "收縮壓", 60, 260],
     ["dbp", "f-dbp", "舒張壓", 30, 160],
+    ["sbp2", "f-sbp2", "第 2 遍收縮壓", 60, 260],
+    ["dbp2", "f-dbp2", "第 2 遍舒張壓", 30, 160],
     ["hr", "f-hr", "心跳", 30, 220],
     ["gf", "f-gf", "空腹血糖", 20, 600],
     ["gp", "f-gp", "飯後血糖", 20, 600],
@@ -279,6 +286,14 @@
     }
     if ((rec.sbp == null) !== (rec.dbp == null)) return msg("血壓要同時填收縮壓（上面）和舒張壓（下面）。", "err");
     if (rec.sbp != null && rec.sbp <= rec.dbp) return msg("收縮壓（上面）應該比舒張壓（下面）大，請再看一次血壓計。", "err");
+    if ((rec.sbp2 == null) !== (rec.dbp2 == null)) return msg("第 2 遍血壓要同時填收縮壓（上面）和舒張壓（下面）。", "err");
+    if (rec.sbp2 != null && rec.sbp == null) return msg("請先填第 1 遍血壓。", "err");
+    if (rec.sbp2 != null && rec.sbp2 <= rec.dbp2) return msg("第 2 遍的收縮壓（上面）應該比舒張壓（下面）大，請再看一次血壓計。", "err");
+    // sbp/dbp hold the value used for averages and the chart: mean of both readings when there are two
+    if (rec.sbp != null) {
+      rec.sbp1 = rec.sbp; rec.dbp1 = rec.dbp;
+      if (rec.sbp2 != null) { rec.sbp = Math.round((rec.sbp1 + rec.sbp2) / 2); rec.dbp = Math.round((rec.dbp1 + rec.dbp2) / 2); }
+    }
     if (!any) return msg("至少填一個數字或備註。", "err");
     try {
       await addRecord(rec);
@@ -346,15 +361,16 @@
   }
 
   const fmt = (v) => (v == null ? "" : String(v));
+  const bpText = (s, d) => (s == null ? "" : s + "/" + d);
   function renderRows(list, isSample) {
     const tb = $("rows"); tb.textContent = "";
     if (isSample) {
-      const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 10; td.className = "note";
+      const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 11; td.className = "note";
       td.textContent = "還沒有紀錄。下面灰色斜體是範例，存下第一筆後就會消失。";
     }
     sortRecs(list).reverse().forEach((r) => {
       const tr = tb.insertRow(); if (r.sample) tr.className = "sample";
-      [r.date.slice(5).replace("-", "/"), r.slot, fmt(r.sbp), fmt(r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt)].forEach((t) => { tr.insertCell().textContent = t; });
+      [r.date.slice(5).replace("-", "/"), r.slot, bpText(r.sbp1 ?? r.sbp, r.dbp1 ?? r.dbp), bpText(r.sbp2, r.dbp2), bpText(r.sbp, r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt)].forEach((t) => { tr.insertCell().textContent = t; });
       const note = tr.insertCell(); note.className = "note"; note.textContent = r.note || "";
       const act = tr.insertCell();
       if (r.sample) { act.innerHTML = '<span class="tag">範例</span>'; return; }
@@ -377,8 +393,8 @@
   }
 
   $("copy").addEventListener("click", async () => {
-    const head = ["日期", "時段", "收縮壓", "舒張壓", "心跳", "空腹血糖", "飯後血糖", "體重", "備註"];
-    const body = sortRecs(records).map((r) => [r.date, r.slot, fmt(r.sbp), fmt(r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt), (r.note || "").replace(/\s+/g, " ")].join("\t"));
+    const head = ["日期", "時段", "第1遍收縮壓", "第1遍舒張壓", "第2遍收縮壓", "第2遍舒張壓", "平均收縮壓", "平均舒張壓", "心跳", "空腹血糖", "飯後血糖", "體重", "備註"];
+    const body = sortRecs(records).map((r) => [r.date, r.slot, fmt(r.sbp1 ?? r.sbp), fmt(r.dbp1 ?? r.dbp), fmt(r.sbp2), fmt(r.dbp2), fmt(r.sbp), fmt(r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt), (r.note || "").replace(/\s+/g, " ")].join("\t"));
     const btn = $("copy");
     if (!records.length) { btn.textContent = "還沒有紀錄可以複製"; setTimeout(() => (btn.textContent = "複製成表格（可貼到 Excel）"), 2500); return; }
     try { await navigator.clipboard.writeText([head.join("\t")].concat(body).join("\n")); btn.textContent = "已複製 " + records.length + " 筆"; }
