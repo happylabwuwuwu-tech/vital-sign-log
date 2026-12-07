@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>血壓血糖心跳紀錄</title>
+<style>
+  /* Layout: one column on phones; entry card + summary side by side on wide screens, chart and log below */
+  :root {
+    --bg: #eef2f4;
+    --card: #ffffff;
+    --ink: #1c2830;
+    --muted: #5d6c76;
+    --line: #d3dbe0;
+    --accent: #1f6f8b;
+    --bp-sys: #1f6f8b;
+    --bp-dia: #6aa9bf;
+    --glu: #b5762a;
+    --danger: #a23b32;
+    --font: "Noto Sans TC", "Microsoft JhengHei", "PingFang TC", sans-serif;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #141b20; --card: #1d262c; --ink: #e5ecef; --muted: #9aabb5; --line: #33414a;
+      --accent: #5fb3d1; --bp-sys: #5fb3d1; --bp-dia: #a6d3e3; --glu: #e0a55a; --danger: #e57d73;
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #141b20; --card: #1d262c; --ink: #e5ecef; --muted: #9aabb5; --line: #33414a;
+    --accent: #5fb3d1; --bp-sys: #5fb3d1; --bp-dia: #a6d3e3; --glu: #e0a55a; --danger: #e57d73;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; }
+  body { background: var(--bg); color: var(--ink); font-family: var(--font); font-size: 17px; line-height: 1.5; }
+  main { max-width: 980px; margin: 0 auto; padding: 20px 16px 48px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+  h1 { font-size: 1.6rem; font-weight: 900; margin: 0; text-wrap: balance; }
+  h2 { font-size: 1.1rem; margin: 0 0 12px; }
+  .sub { color: var(--muted); font-size: .92rem; margin: 2px 0 0; }
+  .keep { font-weight: 700; font-size: .95rem; margin: 8px 0 0; padding: 6px 10px; border-left: 4px solid var(--accent); background: var(--card); border-radius: 4px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; min-width: 0; }
+  .top { display: grid; gap: 16px; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); align-items: start; }
+  @media (max-width: 720px) { .top { grid-template-columns: minmax(0, 1fr); } }
+
+  form { display: grid; gap: 14px; }
+  .row { display: grid; gap: 10px; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .row.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  label { display: grid; gap: 4px; font-size: .9rem; color: var(--muted); font-weight: 500; }
+  input, textarea { font: inherit; font-size: 1.15rem; color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 10px; width: 100%; min-height: 48px; font-variant-numeric: tabular-nums; }
+  textarea { font-size: 1rem; min-height: 48px; resize: vertical; }
+  input:focus-visible, textarea:focus-visible, button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 8px; }
+  legend { font-weight: 700; padding: 0; margin-bottom: 6px; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }
+  .seg input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+  .seg label { color: var(--ink); padding: 10px 20px; cursor: pointer; font-size: 1rem; min-height: 44px; display: flex; align-items: center; }
+  .seg input:checked + label { background: var(--accent); color: var(--card); font-weight: 700; }
+  .seg input:focus-visible + label { outline: 3px solid var(--accent); outline-offset: -3px; }
+  .bar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
+  button { font: inherit; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--ink); padding: 10px 16px; min-height: 44px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--card); font-weight: 700; font-size: 1.1rem; padding: 12px 28px; }
+  button.link { border: 0; background: none; color: var(--danger); padding: 6px 8px; min-height: 36px; font-size: .9rem; }
+  .msg { font-size: .95rem; min-height: 1.5em; margin: 0; }
+  .msg.err { color: var(--danger); }
+  .msg.ok { color: var(--accent); }
+
+  .tiles { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .tile .k { font-size: .85rem; color: var(--muted); }
+  .tile .v { font-size: 1.6rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .tile .n { font-size: .8rem; color: var(--muted); }
+  .store { font-size: .85rem; color: var(--muted); margin-top: 12px; padding-top: 10px; border-top: 1px dashed var(--line); }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: .85rem; color: var(--muted); margin-bottom: 6px; }
+  .legend i { display: inline-block; width: 18px; height: 4px; border-radius: 2px; vertical-align: middle; margin-right: 6px; }
+  .chart { width: 100%; height: auto; display: block; }
+  .chart text { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+
+  .tablewrap { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; font-size: .95rem; }
+  th, td { border-bottom: 1px solid var(--line); padding: 8px 6px; text-align: center; white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: .82rem; }
+  td.note { text-align: left; white-space: normal; min-width: 8em; }
+  tr.sample td { color: var(--muted); font-style: italic; }
+  .tag { display: inline-block; font-size: .75rem; border: 1px solid var(--line); border-radius: 999px; padding: 0 8px; color: var(--muted); }
+  .hint { font-size: .85rem; color: var(--muted); margin: 8px 0 0; }
+  @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>我的血壓・血糖・心跳紀錄</h1>
+    <p class="sub">每次量完就記一筆。回診時把這頁或紙本紀錄表給醫師、藥師看。</p>
+    <p class="keep">本紀錄由您自己保管，回診或回藥局時打開這頁給藥師看。</p>
+  </header>
+
+  <div class="top">
+    <section class="card" aria-labelledby="entry-h">
+      <h2 id="entry-h">新增一筆</h2>
+      <form id="entry" novalidate>
+        <div class="bar">
+          <label for="f-date">日期<input id="f-date" type="date" required></label>
+          <fieldset>
+            <legend>時段</legend>
+            <div class="seg">
+              <input type="radio" name="slot" id="slot-am" value="早上" checked><label for="slot-am">早上</label>
+              <input type="radio" name="slot" id="slot-pm" value="晚上"><label for="slot-pm">晚上</label>
+            </div>
+          </fieldset>
+        </div>
+        <fieldset>
+          <legend>血壓與心跳</legend>
+          <div class="row">
+            <label for="f-sbp">收縮壓（上面）<input id="f-sbp" inputmode="numeric" placeholder="mmHg"></label>
+            <label for="f-dbp">舒張壓（下面）<input id="f-dbp" inputmode="numeric" placeholder="mmHg"></label>
+            <label for="f-hr">心跳<input id="f-hr" inputmode="numeric" placeholder="次/分"></label>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>血糖 mg/dL 與體重</legend>
+          <div class="row">
+            <label for="f-gf">空腹（早餐前）<input id="f-gf" inputmode="numeric" placeholder="mg/dL"></label>
+            <label for="f-gp">飯後 2 小時<input id="f-gp" inputmode="numeric" placeholder="mg/dL"></label>
+            <label for="f-wt">體重<input id="f-wt" inputmode="decimal" placeholder="公斤"></label>
+          </div>
+        </fieldset>
+        <label for="f-note">備註（漏藥、頭暈、不舒服、看診）<textarea id="f-note" rows="1"></textarea></label>
+        <div class="bar">
+          <p id="msg" class="msg" role="status"></p>
+          <button class="primary" type="submit">儲存</button>
+        </div>
+      </form>
+    </section>
+
+    <section class="card" aria-labelledby="sum-h">
+      <h2 id="sum-h">最近 7 天平均</h2>
+      <div class="tiles">
+        <div class="tile"><div class="k">早上血壓</div><div class="v" id="t-am">—</div><div class="n" id="t-am-n"></div></div>
+        <div class="tile"><div class="k">晚上血壓</div><div class="v" id="t-pm">—</div><div class="n" id="t-pm-n"></div></div>
+        <div class="tile"><div class="k">心跳</div><div class="v" id="t-hr">—</div><div class="n" id="t-hr-n"></div></div>
+        <div class="tile"><div class="k">空腹血糖</div><div class="v" id="t-gf">—</div><div class="n" id="t-gf-n"></div></div>
+      </div>
+      <p class="hint">平均只是幫忙看趨勢。目標值請照醫師或藥師的建議；不舒服先問醫師或藥師，不要自己停藥或改劑量。</p>
+      <p class="store" id="store">資料位置：讀取中…</p>
+    </section>
+  </div>
+
+  <section class="card" aria-labelledby="chart-h">
+    <h2 id="chart-h">最近 30 天趨勢</h2>
+    <div class="legend">
+      <span><i style="background:var(--bp-sys)"></i>收縮壓</span>
+      <span><i style="background:var(--bp-dia)"></i>舒張壓</span>
+      <span><i style="background:var(--glu)"></i>空腹血糖</span>
+    </div>
+    <svg id="chart" class="chart" viewBox="0 0 900 260" role="img" aria-label="血壓與空腹血糖趨勢圖"></svg>
+  </section>
+
+  <section class="card" aria-labelledby="log-h">
+    <div class="bar">
+      <h2 id="log-h" style="margin:0">全部紀錄</h2>
+      <button id="copy" type="button">複製成表格（可貼到 Excel）</button>
+    </div>
+    <div class="tablewrap" style="margin-top:10px">
+      <table>
+        <thead><tr><th>日期</th><th>時段</th><th>收縮壓</th><th>舒張壓</th><th>心跳</th><th>空腹血糖</th><th>飯後血糖</th><th>體重</th><th>備註</th><th></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const LS_KEY = "vitals.v1";
+  const FIELDS = [
+    ["sbp", "f-sbp", "收縮壓", 60, 260],
+    ["dbp", "f-dbp", "舒張壓", 30, 160],
+    ["hr", "f-hr", "心跳", 30, 220],
+    ["gf", "f-gf", "空腹血糖", 20, 600],
+    ["gp", "f-gp", "飯後血糖", 20, 600],
+    ["wt", "f-wt", "體重", 20, 250],
+  ];
+  // Shown only while the log is empty, never saved
+  const SAMPLE = (() => {
+    const out = []; const base = new Date();
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date(base); d.setDate(d.getDate() - i);
+      const ds = isoDate(d);
+      out.push({ id: "s" + i + "a", date: ds, slot: "早上", sbp: 132 - i % 3 * 2, dbp: 82 - i % 2 * 2, hr: 72 + i % 3, gf: 118 - i % 4 * 3, note: "", sample: true });
+      out.push({ id: "s" + i + "p", date: ds, slot: "晚上", sbp: 126 + i % 2 * 3, dbp: 78, hr: 70, note: "", sample: true });
+    }
+    return out;
+  })();
+
+  let records = [];
+  let backend = null; // {kind:"db", col} or {kind:"local"}
+
+  const $ = (id) => document.getElementById(id);
+  function isoDate(d) { return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0"); }
+  function sortRecs(a) { return a.slice().sort((x, y) => (x.date + (x.slot === "早上" ? "0" : "1")).localeCompare(y.date + (y.slot === "早上" ? "0" : "1")) || (x.ts || 0) - (y.ts || 0)); }
+
+  // ---- storage ----
+  function loadLocal() {
+    try { return JSON.parse(localStorage.getItem(LS_KEY) || "[]"); } catch { return []; }
+  }
+  function saveLocal() {
+    try { localStorage.setItem(LS_KEY, JSON.stringify(records)); return true; } catch { return false; }
+  }
+  function setStore(text) { $("store").textContent = "資料位置：" + text; }
+
+  async function initStorage() {
+    records = loadLocal();
+    backend = { kind: "local" };
+    setStore("只存在這台裝置的瀏覽器。換手機、清除瀏覽資料就會不見，請定期按「複製成表格」備份。");
+    render();
+    if (!window.claude || !window.claude.use) return;
+    try {
+      const [db, user] = await Promise.all([window.claude.use("db"), window.claude.use("user")]);
+      if (!db || !user) return;
+      const id = await user.id();
+      if (!id) return;
+      // data/users/<id> is the viewer's private collection: hidden even from the artifact owner
+      const col = db.collection("data/users/" + id);
+      backend = { kind: "db", col };
+      setStore("連線到你的 Claude 帳號中…");
+      const slow = setTimeout(() => setStore("暫時連不到帳號資料，畫面可能不是最新的。"), 10000);
+      backend.unsub = col.onSnapshot((snap) => {
+        const list = [];
+        snap.docs.forEach((d) => { const v = d.data(); if (v) list.push(Object.assign({}, v, { id: d.id })); });
+        records = list; render();
+        if (!snap.metadata.fromCache) { clearTimeout(slow); setStore("存在你的 Claude 帳號私人區（只有你看得到，藥局也看不到），換裝置登入也看得到。"); }
+      }, () => { clearTimeout(slow); setStore("讀取帳號資料失敗，請重新整理頁面再試。"); });
+    } catch {
+      // stay on localStorage
+    }
+  }
+
+  async function addRecord(rec) {
+    if (backend.kind === "db") {
+      try { await backend.col.doc(rec.id).set(rec); return; }
+      catch (e) {
+        // Viewers without write access (e.g. outside visitors) cannot write even their own subtree
+        if (!e || e.code !== "invalid_argument") throw e;
+        if (backend.unsub) backend.unsub();
+        backend = { kind: "local" }; records = loadLocal();
+        setStore("你的帳號不能把資料存到雲端，改存在這台裝置的瀏覽器。換手機、清除瀏覽資料就會不見，請定期按「複製成表格」備份。");
+      }
+    }
+    records.push(rec);
+    if (!saveLocal()) throw new Error("local");
+    render();
+  }
+  async function removeRecord(id) {
+    if (backend.kind === "db") { await backend.col.doc(id).delete(); return; }
+    records = records.filter((r) => r.id !== id); saveLocal(); render();
+  }
+
+  // ---- form ----
+  function msg(text, kind) { const m = $("msg"); m.textContent = text; m.className = "msg " + (kind || ""); }
+  $("f-date").value = isoDate(new Date());
+  if (new Date().getHours() >= 15) $("slot-pm").checked = true;
+
+  $("entry").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const date = $("f-date").value;
+    if (!date) return msg("請選日期。", "err");
+    const rec = { id: "r" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), date, slot: document.querySelector('input[name="slot"]:checked').value, note: $("f-note").value.trim(), ts: Date.now() };
+    let any = !!rec.note;
+    for (const [key, inputId, name, lo, hi] of FIELDS) {
+      const raw = $(inputId).value.trim();
+      if (!raw) continue;
+      const v = Number(raw);
+      if (!Number.isFinite(v) || v < lo || v > hi) { $(inputId).focus(); return msg(name + "看起來打錯了（請輸入 " + lo + "–" + hi + " 之間的數字）。", "err"); }
+      rec[key] = key === "wt" ? Math.round(v * 10) / 10 : Math.round(v);
+      any = true;
+    }
+    if ((rec.sbp == null) !== (rec.dbp == null)) return msg("血壓要同時填收縮壓（上面）和舒張壓（下面）。", "err");
+    if (rec.sbp != null && rec.sbp <= rec.dbp) return msg("收縮壓（上面）應該比舒張壓（下面）大，請再看一次血壓計。", "err");
+    if (!any) return msg("至少填一個數字或備註。", "err");
+    try {
+      await addRecord(rec);
+      FIELDS.forEach(([, inputId]) => { $(inputId).value = ""; });
+      $("f-note").value = "";
+      msg("已儲存 " + rec.date.slice(5).replace("-", "/") + " " + rec.slot + "。", "ok");
+    } catch {
+      msg("儲存失敗，資料還在表單上，請再按一次儲存。", "err");
+    }
+  });
+
+  // ---- render ----
+  function avg(list, key) { const v = list.map((r) => r[key]).filter((x) => x != null); return v.length ? { v: Math.round(v.reduce((a, b) => a + b, 0) / v.length), n: v.length } : null; }
+
+  function renderTiles(list) {
+    const since = new Date(); since.setDate(since.getDate() - 6);
+    const recent = list.filter((r) => r.date >= isoDate(since));
+    const bp = (slot, vid, nid) => {
+      const rs = recent.filter((r) => r.slot === slot);
+      const s = avg(rs, "sbp"), d = avg(rs, "dbp");
+      $(vid).textContent = s && d ? s.v + "/" + d.v : "—";
+      $(nid).textContent = s ? s.n + " 次 mmHg" : "還沒有紀錄";
+    };
+    bp("早上", "t-am", "t-am-n"); bp("晚上", "t-pm", "t-pm-n");
+    const hr = avg(recent, "hr"); $("t-hr").textContent = hr ? hr.v : "—"; $("t-hr-n").textContent = hr ? hr.n + " 次 次/分" : "還沒有紀錄";
+    const gf = avg(recent, "gf"); $("t-gf").textContent = gf ? gf.v : "—"; $("t-gf-n").textContent = gf ? gf.n + " 次 mg/dL" : "還沒有紀錄";
+  }
+
+  function renderChart(list) {
+    const svg = $("chart");
+    const W = 900, H = 260, L = 44, R = 44, T = 30, B = 30;
+    const since = new Date(); since.setDate(since.getDate() - 29);
+    const start = isoDate(since);
+    const pts = list.filter((r) => r.date >= start);
+    const dayIdx = (ds) => Math.round((new Date(ds + "T00:00") - new Date(start + "T00:00")) / 86400000) + (0);
+    const x = (r) => L + (dayIdx(r.date) + (r.slot === "早上" ? 0.25 : 0.75)) / 30 * (W - L - R);
+    const bpVals = pts.flatMap((r) => [r.sbp, r.dbp]).filter((v) => v != null);
+    const gVals = pts.map((r) => r.gf).filter((v) => v != null);
+    const bpMin = Math.floor((Math.min(60, ...bpVals) ) / 20) * 20, bpMax = Math.ceil(Math.max(180, ...bpVals) / 20) * 20;
+    const gMin = 0, gMax = Math.ceil(Math.max(200, ...gVals) / 50) * 50;
+    const yb = (v) => T + (1 - (v - bpMin) / (bpMax - bpMin)) * (H - T - B);
+    const yg = (v) => T + (1 - (v - gMin) / (gMax - gMin)) * (H - T - B);
+    let s = "";
+    for (let v = bpMin; v <= bpMax; v += 20) {
+      s += `<line x1="${L}" x2="${W - R}" y1="${yb(v)}" y2="${yb(v)}" stroke="var(--line)" stroke-width="1"/>`;
+      s += `<text x="${L - 6}" y="${yb(v) + 4}" text-anchor="end">${v}</text>`;
+    }
+    for (let v = gMin; v <= gMax; v += 50) s += `<text x="${W - R + 6}" y="${yg(v) + 4}" style="fill:var(--glu)">${v}</text>`;
+    for (let i = 0; i < 30; i += 7) {
+      const d = new Date(since); d.setDate(d.getDate() + i);
+      s += `<text x="${L + (i + 0.5) / 30 * (W - L - R)}" y="${H - 8}" text-anchor="middle">${d.getMonth() + 1}/${d.getDate()}</text>`;
+    }
+    s += `<text x="${L - 6}" y="12" text-anchor="end" style="font-size:10px">mmHg</text>`;
+    s += `<text x="${W - R - 4}" y="12" style="font-size:10px;fill:var(--glu)">mg/dL</text>`;
+    const line = (key, y, color, dash) => {
+      const p = pts.filter((r) => r[key] != null);
+      if (!p.length) return "";
+      let out = p.length > 1 ? `<polyline fill="none" stroke="${color}" stroke-width="2.5" ${dash ? 'stroke-dasharray="6 5"' : ""} points="${p.map((r) => x(r).toFixed(1) + "," + y(r[key]).toFixed(1)).join(" ")}"/>` : "";
+      p.forEach((r, i) => { out += `<circle cx="${x(r).toFixed(1)}" cy="${y(r[key]).toFixed(1)}" r="${i === p.length - 1 ? 5 : 3}" fill="${color}"/>`; });
+      return out;
+    };
+    s += line("sbp", yb, "var(--bp-sys)") + line("dbp", yb, "var(--bp-dia)") + line("gf", yg, "var(--glu)", true);
+    if (!pts.length) s += `<text x="${W / 2}" y="${H / 2}" text-anchor="middle" style="font-size:14px">最近 30 天還沒有紀錄</text>`;
+    svg.innerHTML = s;
+  }
+
+  const fmt = (v) => (v == null ? "" : String(v));
+  function renderRows(list, isSample) {
+    const tb = $("rows"); tb.textContent = "";
+    if (isSample) {
+      const tr = tb.insertRow(); const td = tr.insertCell(); td.colSpan = 10; td.className = "note";
+      td.textContent = "還沒有紀錄。下面灰色斜體是範例，存下第一筆後就會消失。";
+    }
+    sortRecs(list).reverse().forEach((r) => {
+      const tr = tb.insertRow(); if (r.sample) tr.className = "sample";
+      [r.date.slice(5).replace("-", "/"), r.slot, fmt(r.sbp), fmt(r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt)].forEach((t) => { tr.insertCell().textContent = t; });
+      const note = tr.insertCell(); note.className = "note"; note.textContent = r.note || "";
+      const act = tr.insertCell();
+      if (r.sample) { act.innerHTML = '<span class="tag">範例</span>'; return; }
+      const b = document.createElement("button"); b.type = "button"; b.className = "link"; b.textContent = "刪除";
+      b.setAttribute("aria-label", "刪除 " + r.date + " " + r.slot + " 的紀錄");
+      b.addEventListener("click", () => {
+        if (b.dataset.armed) { removeRecord(r.id).catch(() => msg("刪除失敗，請再試一次。", "err")); return; }
+        b.dataset.armed = "1"; b.textContent = "確定刪除？";
+        setTimeout(() => { delete b.dataset.armed; b.textContent = "刪除"; }, 4000);
+      });
+      act.appendChild(b);
+    });
+  }
+
+  function render() {
+    const isSample = records.length === 0;
+    const list = isSample ? SAMPLE : records;
+    renderTiles(list); renderChart(list); renderRows(list, isSample);
+    if (isSample) ["t-am-n", "t-pm-n", "t-hr-n", "t-gf-n"].forEach((id) => { $(id).textContent = "範例"; });
+  }
+
+  $("copy").addEventListener("click", async () => {
+    const head = ["日期", "時段", "收縮壓", "舒張壓", "心跳", "空腹血糖", "飯後血糖", "體重", "備註"];
+    const body = sortRecs(records).map((r) => [r.date, r.slot, fmt(r.sbp), fmt(r.dbp), fmt(r.hr), fmt(r.gf), fmt(r.gp), fmt(r.wt), (r.note || "").replace(/\s+/g, " ")].join("\t"));
+    const btn = $("copy");
+    if (!records.length) { btn.textContent = "還沒有紀錄可以複製"; setTimeout(() => (btn.textContent = "複製成表格（可貼到 Excel）"), 2500); return; }
+    try { await navigator.clipboard.writeText([head.join("\t")].concat(body).join("\n")); btn.textContent = "已複製 " + records.length + " 筆"; }
+    catch { btn.textContent = "這個瀏覽器不允許複製"; }
+    setTimeout(() => (btn.textContent = "複製成表格（可貼到 Excel）"), 2500);
+  });
+
+  initStorage();
+})();
+</script>
+</body>
+</html>
